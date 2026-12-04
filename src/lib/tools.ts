@@ -1,5 +1,6 @@
 import {
   Brain,
+  Bug,
   FileText,
   Files,
   FlaskConical,
@@ -12,6 +13,7 @@ import {
   KeyRound,
   List,
   Mail,
+  Package,
   MailOpen,
   MailPlus,
   Search,
@@ -110,13 +112,42 @@ export function describeStep(step: AgentStep): StepView {
       const count = out && typeof out.findings_count === 'number' ? out.findings_count : null;
       const commits = out && typeof out.commits_scanned === 'number' ? out.commits_scanned : null;
       const onlyHistory = out && typeof out.only_in_history === 'number' ? out.only_in_history : 0;
+      const branches = out && Array.isArray(out.branches_scanned) ? out.branches_scanned.length : 0;
+      const where = branches > 1 ? ` de ${branches} ramas` : '';
       const label =
         count === null
           ? 'Revisó el historial de Git en busca de credenciales'
           : count === 0
-            ? `Revisó ${commits ?? ''} commits del historial: sin credenciales`
-            : `Revisó ${commits ?? ''} commits: ${count} credencial${count === 1 ? '' : 'es'} en el historial${onlyHistory ? ` (${onlyHistory} ya borrada${onlyHistory === 1 ? '' : 's'} del código)` : ''}`;
+            ? `Revisó ${commits ?? ''} commits${where}: sin credenciales`
+            : `Revisó ${commits ?? ''} commits${where}: ${count} credencial${count === 1 ? '' : 'es'} en el historial${onlyHistory ? ` (${onlyHistory} ya borrada${onlyHistory === 1 ? '' : 's'} del código)` : ''}`;
       return { icon: History, label: label.replace(/\s+/g, ' '), failed: failed || (count ?? 0) > 0 };
+    }
+    case 'scan_code_patterns': {
+      const out = parseJson(step.tool_output);
+      const results = out && Array.isArray(out.results) ? (out.results as Array<Record<string, unknown>>) : null;
+      const scanned = out && typeof out.files_scanned === 'number' ? out.files_scanned : null;
+      const serious = results ? results.filter((r) => r.severity_hint === 'crítica' || r.severity_hint === 'alta').length : 0;
+      const label =
+        results === null
+          ? 'Analizó el código en busca de patrones vulnerables'
+          : results.length === 0
+            ? `Analizó ${scanned ?? ''} archivos: sin patrones peligrosos`
+            : `Analizó ${scanned ?? ''} archivos: ${results.length} tipo${results.length === 1 ? '' : 's'} de patrón a revisar${serious ? ` (${serious} de severidad alta)` : ''}`;
+      return { icon: Bug, label: label.replace(/\s+/g, ' '), failed: failed || serious > 0 };
+    }
+    case 'audit_dependencies': {
+      const out = parseJson(step.tool_output);
+      const checked = out && typeof out.packages_checked === 'number' ? out.packages_checked : null;
+      const vulnerable = out && typeof out.vulnerable_packages === 'number' ? out.vulnerable_packages : null;
+      const label =
+        out && str(out.error)
+          ? 'No pudo consultar la base de vulnerabilidades (OSV)'
+          : checked === null || vulnerable === null
+            ? 'Revisó las dependencias en busca de vulnerabilidades conocidas'
+            : vulnerable === 0
+              ? `Revisó ${checked} dependencias: sin vulnerabilidades conocidas`
+              : `Revisó ${checked} dependencias: ${vulnerable} con vulnerabilidades conocidas (CVE)`;
+      return { icon: Package, label, failed: failed || (vulnerable ?? 0) > 0 };
     }
     case 'run_checks': {
       const out = parseJson(step.tool_output);

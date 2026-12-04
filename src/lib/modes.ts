@@ -18,7 +18,7 @@ export const MODE_OPTIONS: ModeOption[] = [
   {
     id: 'appsec',
     label: 'Auditoría AppSec',
-    description: 'Busca vulnerabilidades OWASP y propone parches',
+    description: 'Auditoría estricta: secretos en todo el historial, análisis del código, dependencias con CVE e informe con evidencia',
     icon: ShieldCheck,
   },
   {
