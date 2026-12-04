@@ -107,7 +107,7 @@ export function resolveRelative(fromHtml: string, ref: string): string | null {
  * Construye un documento HTML autocontenido para la vista previa:
  * incrusta los CSS y JS locales enlazados desde la página de entrada.
  */
-export function buildPreviewDocument(files: CodeFile[], entryPath: string): string {
+export function buildPreviewDocument(files: CodeFile[], entryPath: string, allowNetwork = false): string {
   const entry = files.find((f) => f.path === entryPath);
   if (!entry) return '';
   const byPath = new Map(files.map((f) => [f.path, f]));
@@ -163,10 +163,38 @@ export function buildPreviewDocument(files: CodeFile[], entryPath: string): stri
     html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>${html}</body></html>`;
   }
 
-  // Script de navegación: va primero para que se ejecute antes que el de la página
-  return /<head[^>]*>/i.test(html)
-    ? html.replace(/<head[^>]*>/i, (tag) => `${tag}\n${PREVIEW_NAV_SCRIPT}`)
-    : PREVIEW_NAV_SCRIPT + html;
+  // CSP y script de navegación: van antes que cualquier cosa de la página para aplicarse desde el inicio
+  const head = `<meta http-equiv="Content-Security-Policy" content="${previewCsp(allowNetwork)}">\n${PREVIEW_NAV_SCRIPT}`;
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  return doctype ? doctype[0] + head + html.slice(doctype[0].length) : head + html;
+}
+
+/** CDNs habituales de las páginas generadas (librerías, fuentes, Tailwind). */
+const PREVIEW_CDNS =
+  'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://cdn.tailwindcss.com https://esm.sh';
+
+/**
+ * Política de seguridad de la vista previa. El HTML lo escribe el modelo y puede venir influido por contenido de
+ * terceros (correos, webs o repositorios con instrucciones ocultas): sin red, una página que incluya datos
+ * privados no puede enviarlos fuera (fetch, imágenes, formularios, iframes). "Permitir red" lo abre para las
+ * páginas que necesiten APIs o imágenes externas.
+ */
+function previewCsp(allowNetwork: boolean): string {
+  const net = allowNetwork ? ' https:' : '';
+  return [
+    "default-src 'none'",
+    `script-src 'unsafe-inline' 'unsafe-eval' blob: ${PREVIEW_CDNS}${net}`,
+    `style-src 'unsafe-inline' https://fonts.googleapis.com ${PREVIEW_CDNS}${net}`,
+    `font-src data: https://fonts.gstatic.com ${PREVIEW_CDNS}${net}`,
+    `img-src data: blob:${net}`,
+    `media-src data: blob:${net}`,
+    `connect-src ${allowNetwork ? 'https:' : "'none'"}`,
+    `form-action ${allowNetwork ? 'https:' : "'none'"}`,
+    `frame-src ${allowNetwork ? 'https:' : "'none'"}`,
+    'worker-src blob:',
+    "object-src 'none'",
+    "base-uri 'none'",
+  ].join('; ');
 }
 
 /** Mensaje que la vista previa envía a Atlas para abrir otra página del proyecto. */
@@ -238,8 +266,19 @@ function triggerDownload(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/**
+ * Extensiones que Windows o macOS ejecutan con doble clic. El código lo escribe el modelo (y puede venir influido
+ * por contenido de terceros): se descargan como texto para que el usuario lo revise antes de ejecutarlo.
+ */
+const RISKY_EXT =
+  /\.(exe|com|scr|pif|msi|msp|bat|cmd|ps1|psm1|vbs|vbe|jse|wsf|wsh|hta|lnk|reg|scf|jar|app|command|desktop|dll|cpl|msc|inf|url|website|appref-ms|iso|img|vhd|xll|docm|xlsm|pptm)$/i;
+
+function safeDownloadName(name: string): string {
+  return RISKY_EXT.test(name) ? `${name}.txt` : name;
+}
+
 export function downloadFile(path: string, content: string): void {
-  const name = path.split('/').pop() || 'archivo.txt';
+  const name = safeDownloadName(path.split('/').pop() || 'archivo.txt');
   triggerDownload(new Blob([content], { type: 'text/plain;charset=utf-8' }), name);
 }
 

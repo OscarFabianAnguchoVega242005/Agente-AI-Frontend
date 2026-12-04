@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Code2, Download, Eye, FolderDown, Monitor, RotateCw, Smartphone, Tablet, X } from 'lucide-react';
+import { Code2, Download, Eye, FolderDown, Globe, Monitor, RotateCw, ShieldCheck, Smartphone, Tablet, X } from 'lucide-react';
 import { Markdown } from './Markdown';
 import {
   buildPreviewDocument,
@@ -35,10 +35,34 @@ export function PreviewPanel({ preview, onClose, onChangeEntry }: Props) {
   const [device, setDevice] = useState<Device>('desktop');
   const [reloadKey, setReloadKey] = useState(0);
   const [codeFile, setCodeFile] = useState(preview.entry);
+  // Sin red por defecto: una página generada no puede enviar datos fuera (ver previewCsp en lib/files)
+  const [allowNetwork, setAllowNetwork] = useState(false);
+  const [escaped, setEscaped] = useState(false);
+  const loads = useRef(0);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const htmlFiles = useMemo(() => preview.files.filter(isHtmlFile), [preview.files]);
-  const doc = useMemo(() => buildPreviewDocument(preview.files, preview.entry), [preview]);
+  const doc = useMemo(
+    () => buildPreviewDocument(preview.files, preview.entry, allowNetwork),
+    [preview, allowNetwork]
+  );
+
+  // Cada documento nuevo empieza su cuenta de cargas
+  useEffect(() => {
+    loads.current = 0;
+  }, [doc, reloadKey]);
+
+  /**
+   * Un srcdoc solo se carga una vez: una segunda carga significa que la página navegó a otra dirección
+   * (location = …, meta refresh), por ejemplo a una página falsa de inicio de sesión. Se restaura y se avisa.
+   */
+  const onFrameLoad = () => {
+    loads.current += 1;
+    if (loads.current > 1) {
+      setEscaped(true);
+      setReloadKey((k) => k + 1);
+    }
+  };
   const shownCode = preview.files.find((f) => f.path === codeFile) ?? preview.files[0];
 
   useEffect(() => {
@@ -133,6 +157,25 @@ export function PreviewPanel({ preview, onClose, onChangeEntry }: Props) {
           {tab === 'preview' && (
             <button
               type="button"
+              title={
+                allowNetwork
+                  ? 'Red permitida: la página puede conectarse a internet. Pulsa para bloquearla'
+                  : 'Red bloqueada: la página no puede enviar datos fuera. Pulsa para permitirla (solo si confías en el contenido)'
+              }
+              aria-label={allowNetwork ? 'Bloquear red' : 'Permitir red'}
+              aria-pressed={allowNetwork}
+              onClick={() => setAllowNetwork((v) => !v)}
+              className={`h-8 px-2.5 rounded-full flex items-center gap-1.5 text-xs transition ${
+                allowNetwork ? 'bg-amber-500/15 text-amber-300' : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
+              }`}
+            >
+              {allowNetwork ? <Globe className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+              <span className="@max-[28rem]:hidden">{allowNetwork ? 'Red permitida' : 'Sin red'}</span>
+            </button>
+          )}
+          {tab === 'preview' && (
+            <button
+              type="button"
               title="Recargar"
               aria-label="Recargar"
               onClick={() => setReloadKey((k) => k + 1)}
@@ -187,13 +230,25 @@ export function PreviewPanel({ preview, onClose, onChangeEntry }: Props) {
       {/* Contenido */}
       <div className="flex-1 min-h-0 overflow-auto overscroll-contain">
         {tab === 'preview' ? (
-          <div className="h-full w-full flex justify-center bg-[#0d0d0e] p-0 sm:p-3">
+          <div className="relative h-full w-full flex justify-center bg-[#0d0d0e] p-0 sm:p-3">
+            {escaped && (
+              <div
+                role="alert"
+                className="absolute top-3 left-1/2 -translate-x-1/2 z-10 max-w-[90%] flex items-center gap-2 rounded-full bg-amber-500/15 border border-amber-500/30 px-4 py-2 text-xs text-amber-200 shadow-lg"
+              >
+                La página intentó salir de la vista previa y se restauró. No introduzcas datos en ella.
+                <button type="button" onClick={() => setEscaped(false)} aria-label="Cerrar aviso" className="text-amber-300 hover:text-amber-100">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
             <iframe
               ref={iframeRef}
-              key={`${preview.entry}-${reloadKey}`}
+              key={`${preview.entry}-${reloadKey}-${allowNetwork ? 'net' : 'nonet'}`}
               title="Vista previa de la página"
               srcDoc={doc}
-              sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox"
+              onLoad={onFrameLoad}
+              sandbox="allow-scripts allow-forms allow-modals allow-popups"
               referrerPolicy="no-referrer"
               className="h-full bg-white sm:rounded-lg shadow-2xl transition-[width] duration-200"
               style={{ width: DEVICE_WIDTH[device], maxWidth: '100%' }}

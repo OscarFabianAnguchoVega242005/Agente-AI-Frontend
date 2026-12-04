@@ -154,7 +154,16 @@ export function useDictation({ getText, setText }: Options) {
       return;
     }
 
-    const recorder = new MediaRecorder(stream);
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream);
+    } catch {
+      // Navegador sin grabación de audio compatible: se libera el micrófono
+      stream.getTracks().forEach((t) => t.stop());
+      setError('Este navegador no permite grabar audio para dictar.');
+      setState('idle');
+      return;
+    }
     const chunks: Blob[] = [];
     let elapsed = 0;
     const timer = window.setInterval(() => {

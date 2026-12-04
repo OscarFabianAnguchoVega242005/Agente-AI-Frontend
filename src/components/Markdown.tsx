@@ -102,16 +102,24 @@ const components: Components = {
       </code>
     );
   },
-  a: ({ href, children }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-[#8ab4f8] underline underline-offset-2 decoration-[#8ab4f8]/40 hover:decoration-[#8ab4f8] [overflow-wrap:anywhere]"
-    >
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => {
+    const host = linkHost(href);
+    const text = typeof children === 'string' ? children : Array.isArray(children) ? children.join('') : '';
+    // Si el texto del enlace no deja ver el dominio, se muestra al lado (enlaces engañosos en correos o webs)
+    const showHost = host && !text.toLowerCase().includes(host.replace(/^www\./, ''));
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={href}
+        className="text-[#8ab4f8] underline underline-offset-2 decoration-[#8ab4f8]/40 hover:decoration-[#8ab4f8] [overflow-wrap:anywhere]"
+      >
+        {children}
+        {showHost && <span className="ml-1 text-[0.8em] text-zinc-500 no-underline">({host})</span>}
+      </a>
+    );
+  },
   // Las imágenes externas no se cargan solas: una imagen remota puede filtrar datos en su URL (p. ej. si un
   // correo con instrucciones maliciosas consiguiera que Atlas la escribiera). Se muestran como enlace.
   img: ({ src, alt }) => {
@@ -171,4 +179,14 @@ export function Markdown({ children }: { children: string }) {
       </ReactMarkdown>
     </div>
   );
+}
+
+/** Dominio de un enlace http(s), o null. */
+function linkHost(href: unknown): string | null {
+  if (typeof href !== 'string' || !/^https?:\/\//i.test(href)) return null;
+  try {
+    return new URL(href).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
 }
