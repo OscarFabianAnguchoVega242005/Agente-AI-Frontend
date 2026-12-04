@@ -53,6 +53,16 @@ export function describeStep(step: AgentStep): StepView {
   switch (step.tool_name) {
     case 'list_repos':
       return { icon: List, label: 'Listó tus repositorios', failed };
+    case 'list_owner_repos': {
+      const out = parseJson(step.tool_output);
+      const total = out && typeof out.total === 'number' ? out.total : null;
+      const owner = (out && str(out.owner)) || str(input.owner).replace(/^https?:\/\/(www\.)?github\.com\//i, '');
+      return {
+        icon: List,
+        label: `Listó los repositorios de ${owner || 'la cuenta'}${total === null ? '' : ` (${total})`}`,
+        failed,
+      };
+    }
     case 'get_repo_tree':
       return { icon: FolderTree, label: `Exploró la estructura de ${str(input.repo) || 'el repositorio'}`, failed };
     case 'read_file':
