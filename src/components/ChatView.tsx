@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
+  FileDown,
   ExternalLink,
   Eye,
   FileCode2,
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react';
 import { ATTACHMENTS_ONLY_PROMPT, formatSize, type AttachmentView } from '../lib/attachments';
 import { speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech';
-import { downloadZip, extractFiles, isHtmlFile, type CodeFile } from '../lib/files';
+import { downloadFile, downloadZip, extractFiles, isHtmlFile, type CodeFile } from '../lib/files';
 import { AtlasLogo } from './AtlasLogo';
 import { Markdown, PreviewContext } from './Markdown';
 import { ToolTrace } from './ToolTrace';
@@ -54,6 +55,31 @@ function CopyButton({ text }: { text: string }) {
       className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
     >
       {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+    </button>
+  );
+}
+
+/** Descarga la respuesta como Markdown: informes de auditoría para compartir, archivar o convertir a PDF. */
+function DownloadReportButton({ text, createdAt }: { text: string; createdAt?: string }) {
+  const firstHeading = /^#{1,3}\s+(.+)$/m.exec(text)?.[1] ?? 'respuesta';
+  const slug =
+    firstHeading
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 50) || 'respuesta';
+  const date = (createdAt ?? new Date().toISOString()).slice(0, 10);
+  return (
+    <button
+      type="button"
+      onClick={() => downloadFile(`atlas-${slug}-${date}.md`, text)}
+      title="Descargar como Markdown (.md)"
+      aria-label="Descargar respuesta como Markdown"
+      className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
+    >
+      <FileDown className="w-4 h-4" />
     </button>
   );
 }
@@ -295,6 +321,9 @@ function Turn({
               </PreviewContext.Provider>
               <div className="mt-2 -ml-2 flex flex-wrap items-center gap-0.5">
                 <CopyButton text={task.final_response ?? ''} />
+                {(task.final_response ?? '').length > 800 && (
+                  <DownloadReportButton text={task.final_response ?? ''} createdAt={task.created_at} />
+                )}
                 <ListenButton id={task.id} text={task.final_response ?? ''} />
                 {hasHtml && onPreview && (
                   <button type="button" onClick={() => onPreview(files)} className={actionBtn}>

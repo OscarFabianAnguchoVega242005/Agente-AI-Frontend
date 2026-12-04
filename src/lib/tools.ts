@@ -17,6 +17,7 @@ import {
   MailOpen,
   MailPlus,
   Search,
+  ShieldCheck,
   Wrench,
   Zap,
   type LucideIcon,
@@ -144,6 +145,18 @@ export function describeStep(step: AgentStep): StepView {
             ? `Analizó ${scanned ?? ''} archivos: sin patrones peligrosos`
             : `Analizó ${scanned ?? ''} archivos: ${results.length} tipo${results.length === 1 ? '' : 's'} de patrón a revisar${serious ? ` (${serious} de severidad alta)` : ''}`;
       return { icon: Bug, label: label.replace(/\s+/g, ' '), failed: failed || serious > 0 };
+    }
+    case 'github_security_overview': {
+      const out = parseJson(step.tool_output);
+      const repo = (out && str(out.repo)) || str(input.repo);
+      const obs = out && Array.isArray(out.observations) ? out.observations.length : null;
+      return {
+        icon: ShieldCheck,
+        label: `Revisó la configuración de seguridad en GitHub${repo ? ` de ${repo}` : ''}${
+          obs === null ? '' : obs === 0 ? ': sin observaciones' : ` (${obs} observaci${obs === 1 ? 'ón' : 'ones'})`
+        }`,
+        failed,
+      };
     }
     case 'audit_dependencies': {
       const out = parseJson(step.tool_output);
