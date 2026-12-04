@@ -98,10 +98,24 @@ function popupFeatures(): string {
  * navegador no la bloquee (Safari es estricto con esto).
  * Devuelve null si se usó la redirección completa (la página va a navegar a Google).
  */
+/** Página a la que volver tras iniciar sesión con redirección completa (solo enlaces /s/<token>). */
+export const RETURN_PATH_KEY = 'atlas-return-path';
+
+export function takeReturnPath(): string {
+  const path = sessionStorage.getItem(RETURN_PATH_KEY);
+  sessionStorage.removeItem(RETURN_PATH_KEY);
+  // Solo rutas internas de conversaciones compartidas: nunca una URL externa (redirección abierta)
+  return path && /^\/s\/[A-Za-z0-9_-]{22}$/.test(path) ? path : '/';
+}
+
 export async function signInWithGooglePopup(): Promise<{ idToken: string; nonce: string } | null> {
   const popup = window.open('', GOOGLE_POPUP_NAME, popupFeatures());
   const { url, pending } = await prepareLogin();
   if (!popup || popup.closed) {
+    // Al volver de Google se regresa a la conversación compartida que se estaba abriendo
+    if (/^\/s\/[A-Za-z0-9_-]{22}$/.test(window.location.pathname)) {
+      sessionStorage.setItem(RETURN_PATH_KEY, window.location.pathname);
+    }
     window.location.assign(url); // ventanas emergentes bloqueadas
     return null;
   }

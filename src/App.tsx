@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { LoaderCircle, Menu, Paperclip, Plug, RefreshCw, SquarePen, X } from 'lucide-react';
+import { LoaderCircle, Menu, Paperclip, Plug, RefreshCw, Share, SquarePen, X } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { api } from './lib/api';
 import { chatTitle, displayName, firstName } from './lib/format';
@@ -15,6 +15,8 @@ import { ChatView, type ChatTurn } from './components/ChatView';
 import { Greeting, Suggestions } from './components/Welcome';
 import { ConnectorsModal, type Notice } from './components/ConnectorsModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { ShareDialog } from './components/ShareDialog';
+import { SharedConversationPage, sharedTokenFromUrl } from './components/SharedConversationPage';
 import { PreviewPanel, type PreviewState } from './components/PreviewPanel';
 import { extractFiles, isHtmlFile, type CodeFile } from './lib/files';
 import {
@@ -72,6 +74,9 @@ function publicPage(): 'privacy' | 'terms' | 'google' | null {
 }
 
 export default function App() {
+  // Conversación compartida por enlace: se ve sin entrar al espacio de trabajo
+  const sharedToken = sharedTokenFromUrl();
+  if (sharedToken) return <SharedConversationPage token={sharedToken} />;
   const page = publicPage();
   if (page === 'google') return <GoogleCallback />;
   return page ? <LegalPage kind={page} /> : <AuthGate />;
@@ -169,6 +174,7 @@ function Workspace({ email, fullName, avatarUrl }: { email: string; fullName: st
   // Eliminar chat
   const [deleteTarget, setDeleteTarget] = useState<TaskSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   // Vista previa de lo que construye Atlas
   const [preview, setPreview] = useState<PreviewState | null>(null);
@@ -738,6 +744,18 @@ function Workspace({ email, fullName, avatarUrl }: { email: string; fullName: st
                 <span className={currentChat ? 'max-sm:hidden' : ''}>Conectar </span>GitHub
               </button>
             )}
+            {currentChat && selectedId && currentTurns.some((t) => t.task.status === 'completed') && (
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                className="h-9 px-2.5 sm:px-3.5 rounded-full flex items-center gap-1.5 text-sm text-zinc-200 hover:bg-white/[0.08] transition"
+                aria-label="Compartir conversación"
+                title="Compartir conversación"
+              >
+                <Share className="w-4 h-4" />
+                <span className="max-sm:hidden">Compartir</span>
+              </button>
+            )}
             {inConversation && (
               <button
                 type="button"
@@ -849,6 +867,9 @@ function Workspace({ email, fullName, avatarUrl }: { email: string; fullName: st
         completing={oauthCompleting}
       />
 
+      {shareOpen && currentChat && selectedId && (
+        <ShareDialog conversationId={selectedId} title={chatTitle(currentChat)} onClose={() => setShareOpen(false)} />
+      )}
       <ConfirmDialog
         open={deleteTarget !== null}
         title="¿Eliminar chat?"
