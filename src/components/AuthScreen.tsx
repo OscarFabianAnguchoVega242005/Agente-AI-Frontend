@@ -35,7 +35,8 @@ function oauthErrorFromUrl(): string | null {
     return 'Esta cuenta de Google no tiene acceso a Atlas.';
   }
   if (code === 'access_denied') return 'Cancelaste el acceso con Google.';
-  return description ? `No se pudo entrar con Google: ${description}` : 'No se pudo entrar con Google.';
+  // Texto fijo: el de la URL lo puede escribir cualquiera en un enlace (mensajes falsos con apariencia oficial)
+  return 'No se pudo entrar con Google. Inténtalo de nuevo.';
 }
 
 const inputCls =

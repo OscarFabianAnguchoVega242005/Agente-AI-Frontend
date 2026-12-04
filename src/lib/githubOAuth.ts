@@ -30,7 +30,7 @@ export async function completeGithubOAuth(): Promise<{ username: string }> {
 
   if (ghError) {
     throw new Error(
-      ghError === 'access_denied' ? 'Cancelaste la autorización en GitHub.' : `GitHub devolvió un error: ${ghError}`
+      ghError === 'access_denied' ? 'Cancelaste la autorización en GitHub.' : 'GitHub no completó la autorización. Inténtalo de nuevo.'
     );
   }
   if (!code || !state || !expected || state !== expected) {

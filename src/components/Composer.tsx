@@ -57,6 +57,8 @@ interface Props {
   /** Aviso sobre los adjuntos (formato no admitido, demasiado grande…) */
   notice?: string | null;
   onDismissNotice?: () => void;
+  /** Si Atlas está trabajando en esta conversación: muestra el botón "Detener" en lugar de "Enviar" */
+  onStop?: () => void;
 }
 
 /*
@@ -327,6 +329,7 @@ export function Composer({
   onRemoveAttachment,
   notice,
   onDismissNotice,
+  onStop,
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -508,14 +511,26 @@ export function Composer({
               )}
             </button>
           )}
-          <button
-            type="submit"
-            disabled={!canSend}
-            aria-label="Enviar"
-            className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center bg-zinc-100 text-zinc-900 hover:bg-white disabled:bg-white/10 disabled:text-zinc-500 transition active:scale-95"
-          >
-            {submitting ? <LoaderCircle className="w-5 h-5 animate-spin" /> : <ArrowUp className="w-5 h-5" />}
-          </button>
+          {onStop ? (
+            <button
+              type="button"
+              onClick={onStop}
+              aria-label="Detener"
+              title="Detener a Atlas"
+              className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center bg-zinc-100 text-zinc-900 hover:bg-white transition active:scale-95"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!canSend}
+              aria-label="Enviar"
+              className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center bg-zinc-100 text-zinc-900 hover:bg-white disabled:bg-white/10 disabled:text-zinc-500 transition active:scale-95"
+            >
+              {submitting ? <LoaderCircle className="w-5 h-5 animate-spin" /> : <ArrowUp className="w-5 h-5" />}
+            </button>
+          )}
         </div>
       </div>
 

@@ -298,12 +298,14 @@ function Workspace({ email, fullName, avatarUrl }: { email: string; fullName: st
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let sawBusy = false;
+    let failures = 0;
     const titleTimers: Array<ReturnType<typeof setTimeout>> = [];
 
     const tick = async () => {
       try {
         const { turns } = await api.getConversation(selectedId);
         if (cancelled) return;
+        failures = 0;
         setConvo({ id: selectedId, turns });
         setPending((p) => (p?.taskId && turns.some((t) => t.task.id === p.taskId) ? null : p));
 
@@ -325,8 +327,12 @@ function Workspace({ email, fullName, avatarUrl }: { email: string; fullName: st
           navigate(null);
           return;
         }
+        if ((err as { status?: number }).status === 401) return;
+        failures++;
       }
-      timer = setTimeout(() => void tick(), 1200);
+      // Con la pestaña oculta se consulta cada 15 s; si el servidor falla, la espera crece hasta 30 s
+      const delay = document.hidden ? 15_000 : failures ? Math.min(30_000, 1500 * 2 ** failures) : 1200;
+      timer = setTimeout(() => void tick(), delay);
     };
 
     void tick();
@@ -340,6 +346,15 @@ function Workspace({ email, fullName, avatarUrl }: { email: string; fullName: st
   const currentTurns = convo && convo.id === selectedId ? convo.turns : [];
   const showPending = pending !== null && pending.conversationId === selectedId;
   const convoBusy = showPending || currentTurns.some((t) => !isFinished(t.task.status));
+
+  const stopTask = useCallback(async (conversationId: string) => {
+    try {
+      await api.cancelConversation(conversationId);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setPollKey((k) => k + 1);
+  }, []);
 
   const removeAttachment = useCallback((id: string) => {
     removedIds.current.add(id);
@@ -579,6 +594,9 @@ function Workspace({ email, fullName, avatarUrl }: { email: string; fullName: st
     if (!seenRunning.current.has(id) || autoOpened.current.has(id)) return;
     autoOpened.current.add(id);
 
+    // Si la respuesta usó correos o páginas web (contenido de terceros que puede traer instrucciones ocultas),
+    // la página no se abre sola: el usuario decide abrirla con el botón del bloque de código
+    if (last.steps.some((s) => s.tool_name.startsWith('gmail_') || s.tool_name === 'web_search')) return;
     const files = extractFiles(last.task.final_response ?? '');
     if (files.some(isHtmlFile)) openPreview(files);
   }, [currentTurns, pending, openPreview]);
@@ -607,6 +625,7 @@ function Workspace({ email, fullName, avatarUrl }: { email: string; fullName: st
       onRemoveAttachment={removeAttachment}
       notice={attachNotice}
       onDismissNotice={() => setAttachNotice(null)}
+      onStop={convoBusy && selectedId && !submitting ? () => void stopTask(selectedId) : undefined}
     />
   );
 
