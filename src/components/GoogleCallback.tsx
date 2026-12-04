@@ -7,6 +7,7 @@ import {
   clearPendingLogin,
   readPendingLogin,
   sendToOpener,
+  takeReturnPath,
   type GoogleAuthErrorCode,
 } from '../lib/googleAuth';
 import {
@@ -121,7 +122,7 @@ export function GoogleCallback() {
       }
       // Si era la ventana emergente, la sesión ya llega sola a la pestaña de Atlas
       if (window.name === GOOGLE_POPUP_NAME) window.close();
-      window.location.replace('/');
+      window.location.replace(takeReturnPath());
     });
   }, [gmail]);
 

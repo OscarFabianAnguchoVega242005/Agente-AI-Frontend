@@ -14,7 +14,13 @@ export class ApiError extends Error {
 const LONG_TIMEOUT_MS = 90_000;
 const DEFAULT_TIMEOUT_MS = 45_000;
 
-async function request<T>(path: string, init: RequestInit = {}, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  /** false: un 401 no cierra la sesión (p. ej. enlace del equipo abierto sin haber iniciado sesión) */
+  signOutOn401 = true
+): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
 
@@ -42,6 +48,7 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs = DEFA
   const body = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) {
     if (res.status === 401) {
+      if (!signOutOn401) throw new ApiError(body.error ?? 'Inicia sesión para continuar.', 401);
       // Sesión caducada o revocada: se cierra para volver a la pantalla de inicio de sesión
       void supabase.auth.signOut({ scope: 'local' });
       throw new ApiError('Tu sesión expiró. Inicia sesión de nuevo.', 401);
@@ -69,6 +76,27 @@ function assertOAuthUrl(url: string, provider: 'github' | 'google'): string {
       : parsed.hostname === 'accounts.google.com' && parsed.pathname.startsWith('/o/oauth2/'));
   if (!ok) throw new ApiError('Dirección de autorización no válida.', 0);
   return url;
+}
+
+export type ShareVisibility = 'team' | 'public';
+
+export interface ShareInfo {
+  token: string;
+  visibility: ShareVisibility;
+  shared_at: string;
+  turns: number;
+}
+
+export interface SharedConversation {
+  token: string;
+  visibility: ShareVisibility;
+  owner_name: string | null;
+  conversation_id: string;
+  title: string;
+  target_repo: string | null;
+  shared_at: string;
+  is_owner: boolean;
+  turns: Array<{ prompt: string; response: string | null; status: string; mode: string; created_at: string; attachments: number }>;
 }
 
 export const api = {
@@ -116,6 +144,19 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ title }),
     }),
+
+  getShare: (id: string) => request<{ share: ShareInfo | null }>(`/api/conversations/${id}/share`),
+
+  saveShare: (id: string, visibility: ShareVisibility) =>
+    request<{ share: ShareInfo }>(`/api/conversations/${id}/share`, {
+      method: 'PUT',
+      body: JSON.stringify({ visibility }),
+    }),
+
+  revokeShare: (id: string) => request<{ revoked: true }>(`/api/conversations/${id}/share`, { method: 'DELETE' }),
+
+  /** Conversación compartida: funciona sin sesión si es pública; si es del equipo, la sesión se envía si existe. */
+  getShared: (token: string) => request<SharedConversation>(`/api/shared/${encodeURIComponent(token)}`, {}, DEFAULT_TIMEOUT_MS, false),
 
   cancelConversation: (id: string) =>
     request<{ cancelled: number }>(`/api/conversations/${id}/cancel`, { method: 'POST' }),
