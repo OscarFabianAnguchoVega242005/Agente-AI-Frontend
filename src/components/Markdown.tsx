@@ -1,8 +1,11 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { createContext, useContext, useState, type MouseEvent, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy, Download, Eye, FileCode2, ImageIcon } from 'lucide-react';
 import { downloadFile, parseCodeInfo } from '../lib/files';
+import { suspiciousLinkReason } from '../lib/links';
+import { ConfirmDialog } from './ConfirmDialog';
 
 const codeBtn =
   'h-8 min-w-8 px-2 rounded-lg flex items-center justify-center gap-1.5 hover:text-zinc-100 hover:bg-white/[0.06] transition';
@@ -80,6 +83,58 @@ function CodeBlock({ language, path, code }: { language: string; path?: string; 
   );
 }
 
+/**
+ * Enlace de una respuesta. Si la dirección lleva datos (parámetros largos, correos, cadenas codificadas), se pide
+ * confirmación mostrando la URL completa antes de abrirla: un correo o una web con instrucciones ocultas podría
+ * haber conseguido que Atlas escribiera un enlace que envía datos privados a un tercero.
+ */
+function SafeLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const host = linkHost(href);
+  const text = textOf(children);
+  // Si el texto del enlace no deja ver el dominio, se muestra al lado (enlaces engañosos en correos o webs)
+  const showHost = host && !text.toLowerCase().includes(host.replace(/^www\./, ''));
+  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!href) return;
+    const reason = suspiciousLinkReason(href);
+    if (!reason) return;
+    e.preventDefault();
+    setConfirming(reason);
+  };
+  return (
+    <>
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={href}
+        onClick={onClick}
+        onAuxClick={onClick}
+        className="text-[#8ab4f8] underline underline-offset-2 decoration-[#8ab4f8]/40 hover:decoration-[#8ab4f8] [overflow-wrap:anywhere]"
+      >
+        {children}
+        {showHost && <span className="ml-1 text-[0.8em] text-zinc-500 no-underline">({host})</span>}
+      </a>
+      {/* En un portal: el enlace suele estar dentro de un <p>, donde no puede ir un <div> */}
+      {confirming !== null &&
+        createPortal(
+          <ConfirmDialog
+            open
+            title="¿Abrir este enlace?"
+            message={`${confirming} Podría enviar datos de esta conversación a ${host ?? 'otro sitio'}. Ábrelo solo si confías en él: ${href ?? ''}`}
+            confirmLabel="Abrir enlace"
+            onCancel={() => setConfirming(null)}
+            onConfirm={() => {
+              setConfirming(null);
+              if (href) window.open(href, '_blank', 'noopener,noreferrer');
+            }}
+          />,
+          document.body
+        )}
+    </>
+  );
+}
+
 function textOf(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   if (Array.isArray(node)) return node.map(textOf).join('');
@@ -102,24 +157,7 @@ const components: Components = {
       </code>
     );
   },
-  a: ({ href, children }) => {
-    const host = linkHost(href);
-    const text = typeof children === 'string' ? children : Array.isArray(children) ? children.join('') : '';
-    // Si el texto del enlace no deja ver el dominio, se muestra al lado (enlaces engañosos en correos o webs)
-    const showHost = host && !text.toLowerCase().includes(host.replace(/^www\./, ''));
-    return (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={href}
-        className="text-[#8ab4f8] underline underline-offset-2 decoration-[#8ab4f8]/40 hover:decoration-[#8ab4f8] [overflow-wrap:anywhere]"
-      >
-        {children}
-        {showHost && <span className="ml-1 text-[0.8em] text-zinc-500 no-underline">({host})</span>}
-      </a>
-    );
-  },
+  a: ({ href, children }) => <SafeLink href={href}>{children}</SafeLink>,
   // Las imágenes externas no se cargan solas: una imagen remota puede filtrar datos en su URL (p. ej. si un
   // correo con instrucciones maliciosas consiguiera que Atlas la escribiera). Se muestran como enlace.
   img: ({ src, alt }) => {

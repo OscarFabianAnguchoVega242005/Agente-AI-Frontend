@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Download, Eye, FolderDown, Globe, Monitor, RotateCw, ShieldCheck, Smartphone, Tablet, X } from 'lucide-react';
 import { Markdown } from './Markdown';
+import { suspiciousLinkReason } from '../lib/links';
 import {
   buildPreviewDocument,
   downloadFile,
   downloadZip,
   isHtmlFile,
   PREVIEW_NAVIGATE_MESSAGE,
+  PREVIEW_OPEN_MESSAGE,
   resolveRelative,
   type CodeFile,
 } from '../lib/files';
@@ -38,6 +40,8 @@ export function PreviewPanel({ preview, onClose, onChangeEntry }: Props) {
   // Sin red por defecto: una página generada no puede enviar datos fuera (ver previewCsp en lib/files)
   const [allowNetwork, setAllowNetwork] = useState(false);
   const [escaped, setEscaped] = useState(false);
+  /** Enlace externo que la página pidió abrir (pendiente de que el usuario confirme) */
+  const [pendingLink, setPendingLink] = useState<string | null>(null);
   const loads = useRef(0);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -83,6 +87,11 @@ export function PreviewPanel({ preview, onClose, onChangeEntry }: Props) {
       // Solo se aceptan mensajes del iframe de la vista previa
       if (!iframeRef.current || e.source !== iframeRef.current.contentWindow) return;
       const data = e.data as { type?: unknown; href?: unknown };
+      // Enlace externo: no se abre solo; se muestra la URL completa y el usuario decide
+      if (data?.type === PREVIEW_OPEN_MESSAGE && typeof data.href === 'string') {
+        if (/^https?:\/\//i.test(data.href) && data.href.length <= 4000) setPendingLink(data.href);
+        return;
+      }
       if (data?.type !== PREVIEW_NAVIGATE_MESSAGE || typeof data.href !== 'string') return;
       const target = resolveRelative(preview.entry, data.href);
       if (target && htmlFiles.some((f) => f.path === target)) {
@@ -231,6 +240,37 @@ export function PreviewPanel({ preview, onClose, onChangeEntry }: Props) {
       <div className="flex-1 min-h-0 overflow-auto overscroll-contain">
         {tab === 'preview' ? (
           <div className="relative h-full w-full flex justify-center bg-[#0d0d0e] p-0 sm:p-3">
+            {pendingLink && (
+              <div
+                role="alertdialog"
+                aria-label="Abrir enlace externo"
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 w-[min(32rem,92%)] rounded-2xl bg-[#1e1f20] border border-white/10 px-4 py-3 text-xs text-zinc-300 shadow-2xl"
+              >
+                <p className="mb-1 text-zinc-100">La página quiere abrir un enlace externo:</p>
+                <p className="font-mono text-[11px] text-zinc-400 [overflow-wrap:anywhere] max-h-24 overflow-auto">{pendingLink}</p>
+                {suspiciousLinkReason(pendingLink) && (
+                  <p className="mt-1 text-amber-300">{suspiciousLinkReason(pendingLink)} Podría enviar datos fuera.</p>
+                )}
+                <div className="mt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingLink(null)}
+                    className="h-8 px-3 rounded-full text-zinc-300 hover:bg-white/[0.06]"
+                  >
+                    Cancelar
+                  </button>
+                  <a
+                    href={pendingLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setPendingLink(null)}
+                    className="h-8 px-3 rounded-full flex items-center bg-white/10 text-zinc-100 hover:bg-white/15"
+                  >
+                    Abrir en otra pestaña
+                  </a>
+                </div>
+              </div>
+            )}
             {escaped && (
               <div
                 role="alert"
@@ -248,7 +288,9 @@ export function PreviewPanel({ preview, onClose, onChangeEntry }: Props) {
               title="Vista previa de la página"
               srcDoc={doc}
               onLoad={onFrameLoad}
-              sandbox="allow-scripts allow-forms allow-modals allow-popups"
+              // Sin allow-popups: la página no puede abrir ventanas (p. ej. "https://atacante/?d=<datos>");
+              // los enlaces externos se piden a Atlas, que muestra la URL y espera la confirmación del usuario
+              sandbox="allow-scripts allow-forms allow-modals"
               referrerPolicy="no-referrer"
               className="h-full bg-white sm:rounded-lg shadow-2xl transition-[width] duration-200"
               style={{ width: DEVICE_WIDTH[device], maxWidth: '100%' }}
